@@ -42,7 +42,7 @@ st.markdown("<h1>⚽ Napi Foci Tipp – Prémium Modell</h1>", unsafe_allow_html
 # ============================================================
 # KONFIG
 # ============================================================
-TOP_KUSZOB      = 0.82
+TOP_KUSZOB      = 0.81
 FIGYELO_KUSZOB  = 0.75
 MIN_IRODAK      = 3
 MIN_ODDS        = 1.08
@@ -54,7 +54,7 @@ BANKROLL        = 10000
 W_PIAC = 0.55
 W_STAT = 0.45
 POISSON_MECCS_SZAM = 30
-MIN_EGYEZES = 0.10
+MIN_EGYEZES = 0.20
 
 LIGAK = [
     "soccer_epl", "soccer_spain_la_liga", "soccer_italy_serie_a",
