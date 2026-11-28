@@ -29,11 +29,8 @@ p, span, div { font-size: 1.05rem; }
 .data-label { font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; font-weight: bold; }
 .data-value { font-size: 1.2rem; font-weight: bold; color: #ffffff; }
 .tip-text { color: #60a5fa; font-weight: bold; font-size: 1.1rem; margin-top: 10px; display: block;}
-
-/* Szimulált kártya dizájn */
 .szimulalt-card { background: #111111; border-left: 6px solid #eab308; }
 .szimulalt-badge { background: #eab308; color: #000000; padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: bold; text-transform: uppercase; }
-
 .watch-card { background: #111111; border-left: 6px solid #eab308; }
 .warn-box { background: rgba(234, 179, 8, 0.1); border: 1px solid #eab308; color: #fef08a; padding: 15px; border-radius: 10px; margin-bottom: 20px; font-weight: 600; }
 .danger-box { background: rgba(239, 68, 68, 0.1); border: 1px solid #ef4444; color: #fca5a5; padding: 10px; border-radius: 8px; margin-top: 10px; font-size: 0.9rem; }
@@ -45,19 +42,19 @@ st.markdown("<h1>⚽ Napi Foci Tipp – Prémium Modell</h1>", unsafe_allow_html
 # ============================================================
 # KONFIG
 # ============================================================
-TOP_KUSZOB      = 0.80
-FIGYELO_KUSZOB  = 0.76
+TOP_KUSZOB      = 0.82
+FIGYELO_KUSZOB  = 0.75
 MIN_IRODAK      = 3
 MIN_ODDS        = 1.08
-MAX_ODDS        = 2.00
+MAX_ODDS        = 1.85  # Módosítva 1.60-ról
 MAX_ODDS_SPREAD = 2.00
-MAX_FAVORIT     = 2.50
+MAX_FAVORIT     = 2.20
 KELLY_FRAKCIO   = 0.25
 BANKROLL        = 10000
 W_PIAC = 0.55
 W_STAT = 0.45
 POISSON_MECCS_SZAM = 30
-MIN_EGYEZES = 0.08
+MIN_EGYEZES = 0.10
 
 LIGAK = [
     "soccer_epl", "soccer_spain_la_liga", "soccer_italy_serie_a",
@@ -303,9 +300,11 @@ def feldolgoz(meccsek, ero, liga_atlag):
                 diag["rossz_odds"] += 1
                 continue
                 
-            if not egyezik(p_piac, p_stat): 
-                diag["modellek_nem_egyeznek"] += 1
-                continue
+            # JAVÍTÁS: Csak a valós statisztikánál kérjük a szigorú egyezést!
+            if not is_szimulalt:
+                if not egyezik(p_piac, p_stat): 
+                    diag["modellek_nem_egyeznek"] += 1
+                    continue
 
             if legjobb is None or p > legjobb["esely"]:
                 legjobb = {"kod": kod, "tip": nev, "esely": p, "odds": odds,
