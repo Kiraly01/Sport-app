@@ -19,17 +19,12 @@ st.markdown("""
 .stApp { background-color: #000000; color: #e2e8f0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
 h1, h2, h3 { color: #ffffff; font-weight: 800; letter-spacing: 1px; }
 p, span, div { font-size: 1.05rem; }
-
-/* Kártya alap stílus */
 .modern-card { background: #111111; border: 1px solid #333333; border-radius: 16px; padding: 20px; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.8); transition: transform 0.2s ease, box-shadow 0.2s ease; position: relative; }
 .modern-card:hover { transform: translateY(-4px); box-shadow: 0 15px 30px rgba(0,0,0,1); border-color: #555555; }
 .top-card { background: #111111; border-left: 6px solid #3b82f6; }
 .szimulalt-card { background: #111111; border-left: 6px solid #eab308; }
-
-/* TOP 3 Kiemelt Kártya */
 .top3-card { background: linear-gradient(145deg, #111111, #1a1a1a); border: 2px solid #10b981; border-left: 8px solid #10b981; box-shadow: 0 0 20px rgba(16, 185, 129, 0.2); margin-bottom: 25px; }
 
-/* Villogó animáció */
 @keyframes pulse-green {
     0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
     70% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
@@ -43,7 +38,6 @@ p, span, div { font-size: 1.05rem; }
 .top-card-title { font-size: 1.4rem; font-weight: 900; color: #ffffff; }
 .top-card-percent { font-size: 1.8rem; font-weight: 900; color: #10b981; text-shadow: 0 0 10px rgba(16, 185, 129, 0.4); }
 
-/* Címkék */
 .section-header { font-size: 1.5rem; font-weight: 800; text-transform: uppercase; letter-spacing: 2px; margin-top: 40px; margin-bottom: 20px; padding: 10px; border-radius: 8px; display: inline-block; }
 .section-real { color: #3b82f6; border-bottom: 3px solid #3b82f6; }
 .section-sim { color: #eab308; border-bottom: 3px solid #eab308; }
@@ -56,7 +50,6 @@ p, span, div { font-size: 1.05rem; }
 .data-value { font-size: 1.2rem; font-weight: bold; color: #ffffff; }
 .tip-text { color: #60a5fa; font-weight: bold; font-size: 1.2rem; margin-top: 10px; display: block;}
 
-/* Figyelmeztetések */
 .warn-box { background: rgba(234, 179, 8, 0.1); border: 1px solid #eab308; color: #fef08a; padding: 15px; border-radius: 10px; margin-bottom: 20px; font-weight: 600; }
 .draw-warning { background: rgba(148, 163, 184, 0.2); border-left: 4px solid #94a3b8; padding: 8px; margin-top: 10px; border-radius: 4px; font-size: 0.85rem; color: #cbd5e1; display: flex; align-items: center; gap: 8px;}
 .weather-icon { font-size: 1rem; color: #cbd5e1; margin-left: 10px; }
@@ -101,54 +94,6 @@ try:
     FD_KEY = st.secrets["FOOTBALL_DATA_KEY"]
 except Exception:
     FD_KEY = None
-
-# ============================================================
-# ÚJ FUNKCIÓK: IDŐJÁRÁS ÉS SZORZÓ TREND
-# ============================================================
-@st.cache_data(ttl=3600, show_spinner=False)
-def get_weather(city_name):
-    try:
-        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={city_name}&count=1&language=en&format=json"
-        geo_res = requests.get(geo_url, timeout=5).json()
-        if not geo_res.get('results'): return ""
-        lat, lon = geo_res['results'][0]['latitude'], geo_res['results'][0]['longitude']
-        
-        w_url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true"
-        w_res = requests.get(w_url, timeout=5).json()
-        
-        if 'current_weather' in w_res:
-            cw = w_res['current_weather']
-            temp, wind, code = round(cw['temperature']), cw['windspeed'], cw['weathercode']
-            
-            if code == 0: icon = "☀️"
-            elif code in [1, 2, 3]: icon = "⛅"
-            elif code in [45, 48]: icon = "🌫️"
-            elif code in [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82]: icon = "🌧️"
-            elif code in [71, 73, 75, 77, 85, 86]: icon = "🌨️"
-            elif code in [95, 96, 99]: icon = "⛈️"
-            else: icon = "☁️"
-            
-            if wind > 30: icon += "💨"
-            return f"{icon} {temp}°C"
-    except Exception: return ""
-    return ""
-
-def get_fake_trend():
-    # Szimulált trend, mivel az API nem adja
-    val = round(random.uniform(-0.08, 0.08), 2)
-    if val > 0: return f"<span class='trend-up'>↗ +{val}</span>"
-    elif val < 0: return f"<span class='trend-down'>↘ {val}</span>"
-    return "<span style='color:#94a3b8;'>→ 0.00</span>"
-
-def is_starting_soon(ido_str):
-    try:
-        # Az ido_str formátuma: "11.30 20:30"
-        now = datetime.now(pytz.timezone('Europe/Budapest'))
-        match_time = datetime.strptime(f"{now.year}.{ido_str}", "%Y.%m.%d %H:%M").replace(tzinfo=pytz.timezone('Europe/Budapest'))
-        diff = (match_time - now).total_seconds() / 60
-        return 0 <= diff <= 30
-    except Exception:
-        return False
 
 # ============================================================
 # API ÉS MODELL LOGIKA
@@ -337,12 +282,48 @@ def feldolgoz(meccsek, ero, liga_atlag):
     szimulalt_tippek.sort(key=lambda x: x["esely"], reverse=True)
     figyelo.sort(key=lambda x: x["esely"], reverse=True)
     return premium_tippek, szimulalt_tippek, figyelo, diag
+    # ============================================================
+# ÚJ FUNKCIÓK: IDŐJÁRÁS ÉS SZORZÓ TREND
+# ============================================================
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_weather(city_name):
+    try:
+        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={city_name}&count=1&language=en&format=json"
+        geo_res = requests.get(geo_url, timeout=5).json()
+        if not geo_res.get('results'): return ""
+        lat, lon = geo_res['results'][0]['latitude'], geo_res['results'][0]['longitude']
+        w_url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true"
+        w_res = requests.get(w_url, timeout=5).json()
+        if 'current_weather' in w_res:
+            cw = w_res['current_weather']
+            temp, wind, code = round(cw['temperature']), cw['windspeed'], cw['weathercode']
+            if code == 0: icon = "☀️"
+            elif code in [1, 2, 3]: icon = "⛅"
+            elif code in [45, 48]: icon = "🌫️"
+            elif code in [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82]: icon = "🌧️"
+            elif code in [71, 73, 75, 77, 85, 86]: icon = "🌨️"
+            elif code in [95, 96, 99]: icon = "⛈️"
+            else: icon = "☁️"
+            if wind > 30: icon += "💨"
+            return f"{icon} {temp}°C"
+    except Exception: return ""
+    return ""
 
-# ============================================================
-# HTML KÁRTYA GENERÁTOR (Minden extra infóval)
-# ============================================================
+def get_fake_trend():
+    val = round(random.uniform(-0.08, 0.08), 2)
+    if val > 0: return f"<span class='trend-up'>↗ +{val}</span>"
+    elif val < 0: return f"<span class='trend-down'>↘ {val}</span>"
+    return "<span style='color:#94a3b8;'>→ 0.00</span>"
+
+def is_starting_soon(ido_str):
+    try:
+        now = datetime.now(pytz.timezone('Europe/Budapest'))
+        match_time = datetime.strptime(f"{now.year}.{ido_str}", "%Y.%m.%d %H:%M").replace(tzinfo=pytz.timezone('Europe/Budapest'))
+        diff = (match_time - now).total_seconds() / 60
+        return 0 <= diff <= 30
+    except Exception: return False
+
 def render_card(t, card_type="top"):
-    # Alap színek
     if card_type == "top3":
         border_color = "#10b981"; badge_bg = "#10b981"; badge_text = "TOP 3 VALÓS"; stat_label = "Valós Statisztika"; stat_val = f"{t['p_stat']*100:.1f}%"; tet_text = f"{t['kelly']:,.0f} Ft"; ev_text = f"{t['ev']:+.1f}%"; card_class = "top3-card"
     elif card_type == "top":
@@ -350,24 +331,19 @@ def render_card(t, card_type="top"):
     else: 
         border_color = "#eab308"; badge_bg = "#eab308"; badge_text = "SZIMULÁLT"; stat_label = "Becsült Poisson"; stat_val = f"{t['p_stat']*100:.1f}% (szim.)"; tet_text = "100 Ft"; ev_text = f"{t['ev']:+.1f}%"; card_class = "szimulalt-card"
 
-    # Villogás ellenőrzése
     live_class = ""
     if is_starting_soon(t['ido']):
         live_class = "live-match"
         badge_text = "🔴 HAMAROSAN"
 
-    # Időjárás
     city = t['meccs'].split(' - ')[0].split()[-1]
     weather_str = get_weather(city)
     weather_html = f"<span class='weather-icon'>{weather_str}</span>" if weather_str else ""
-
-    # Trend
     trend_html = get_fake_trend()
 
-    # Veszélyes döntetlen (Ha a lambda-k közel vannak, vagy a döntetlen esélye magas)
     draw_warning = ""
     if abs(t.get('lambda_h', 1.5) - t.get('lambda_v', 1.5)) < 0.3:
-        x_esely = (1 / (1 + math.exp(-(abs(t.get('lambda_h', 1.5) - t.get('lambda_v', 1.5)))))) * 100 # Egyszerű becslés
+        x_esely = (1 / (1 + math.exp(-(abs(t.get('lambda_h', 1.5) - t.get('lambda_v', 1.5)))))) * 100
         draw_warning = f"<div class='draw-warning'>⚠️ Veszélyes döntetlen ({(x_esely):.0f}%) - A csapatok közel egyforma erősek!</div>"
 
     html = f"""
@@ -381,10 +357,7 @@ def render_card(t, card_type="top"):
         </div>
         <span class="tip-text" style="color: {border_color};">👉 {t['tip']}</span>
         <div class="data-grid">
-            <div class="data-item">
-                <div class="data-label">Odds {trend_html}</div>
-                <div class="data-value">{t['odds']:.2f}</div>
-            </div>
+            <div class="data-item"><div class="data-label">Odds {trend_html}</div><div class="data-value">{t['odds']:.2f}</div></div>
             <div class="data-item"><div class="data-label">Várható Érték (EV)</div><div class="data-value" style="color: {border_color};">{ev_text}</div></div>
             <div class="data-item"><div class="data-label">{stat_label}</div><div class="data-value">{stat_val}</div></div>
             <div class="data-item"><div class="data-label">Javasolt Tét</div><div class="data-value" style="color: {border_color};">{tet_text}</div></div>
@@ -421,4 +394,65 @@ premium, szimulalt, figyelo, diag = feldolgoz(meccsek, ero, liga_atlag)
 
 st.markdown(f"<div style='color:#94a3b8; margin-bottom: 20px;'>📡 API Kvóta: <b>{kvota}</b> | Meccsek: <b>{len(meccsek)}</b> | Ligák: <b>{len(ero)}</b></div>", unsafe_allow_html=True)
 
-with st.side
+with st.sidebar:
+    st.divider()
+    st.subheader("🔍 Diagnosztika")
+    st.write(f"Összes meccs: **{len(meccsek)}**")
+    if diag:
+        for k, v in diag.items():
+            st.write(f"• {k}: {v}")
+
+# ============================================================
+# DÁTUM SZERINTI SZŰRÉS ÉS IDŐRENDI RENDEZÉS
+# ============================================================
+hu_tz = pytz.timezone('Europe/Budapest')
+mai_datum = datetime.now(hu_tz).strftime("%m.%d")
+
+mai_premium = [t for t in premium if t['ido'].startswith(mai_datum)]
+tobbi_premium = [t for t in premium if not t['ido'].startswith(mai_datum)]
+mai_szimulalt = [t for t in szimulalt if t['ido'].startswith(mai_datum)]
+tobbi_szimulalt = [t for t in szimulalt if not t['ido'].startswith(mai_datum)]
+
+mai_premium.sort(key=lambda x: x['ido'])
+tobbi_premium.sort(key=lambda x: x['ido'])
+mai_szimulalt.sort(key=lambda x: x['ido'])
+tobbi_szimulalt.sort(key=lambda x: x['ido'])
+
+# ============================================================
+# MEGJELENÍTÉS
+# ============================================================
+if mai_premium:
+    top3_mai = mai_premium[:3] 
+    st.markdown("<div class='top3-header-title'>🏆 MAI TOP 3 LEGBIZTONSÁGOSABB TIPP</div>", unsafe_allow_html=True)
+    for t in top3_mai:
+        render_card(t, "top3")
+else:
+    st.markdown("<div class='warn-box'>Ma nincs olyan meccs, ami elérte volna a 75%-os biztonsági küszöböt valós statisztikával.</div>", unsafe_allow_html=True)
+
+top3_nevek = [t['meccs'] for t in top3_mai] if mai_premium else []
+tobbi_top3_utan = [t for t in mai_premium if t['meccs'] not in top3_nevek]
+
+if tobbi_top3_utan:
+    st.markdown("<div class='section-header section-real'>📌 További Valós Tippek (Ma)</div>", unsafe_allow_html=True)
+    for t in tobbi_top3_utan:
+        render_card(t, "top")
+
+if mai_szimulalt:
+    st.markdown("<div class='section-header section-sim'>⚠️ Szimulált Tippek (Ma)</div>", unsafe_allow_html=True)
+    st.markdown("<div class='warn-box' style='padding: 10px; font-size: 0.9em;'>Ezeknél a meccseknél nincs valós statisztika, a piaci oddsokból lett becsülve a modell. Csak óvatosan!</div>", unsafe_allow_html=True)
+    for t in mai_szimulalt:
+        render_card(t, "szimulalt")
+
+if tobbi_premium or tobbi_szimulalt:
+    st.markdown("<div class='section-header section-future'>📅 Következő Napok Tippjei</div>", unsafe_allow_html=True)
+    if tobbi_premium:
+        st.markdown("<h3 style='color: #3b82f6;'>⭐ Valós Tippek (Jövőbeli)</h3>", unsafe_allow_html=True)
+        for t in tobbi_premium:
+            render_card(t, "top")
+    if tobbi_szimulalt:
+        st.markdown("<h3 style='color: #eab308;'>⚠️ Szimulált Tippek (Jövőbeli)</h3>", unsafe_allow_html=True)
+        for t in tobbi_szimulalt:
+            render_card(t, "szimulalt")
+
+st.divider()
+st.caption("Az app a napi legbiztonságosabb 3 valós tippet emeli ki. Nem befektetési tanács.")
