@@ -507,4 +507,11 @@ if tobbi_premium or tobbi_szimulalt:
                 <span class="tip-text">👉 Tipp: {t['tip']}</span>
                 <div class="data-grid">
                     <div class="data-item"><div class="data-label">Odds</div><div class="data-value">{t['odds']:.2f}</div></div>
-                    <div class="data-item"><div class="data-label">Tét</div><div class="data-value" style="color: #eab308;">{t['kelly']:,.0f} Ft</div
+                    <div class="data-item"><div class="data-label">Tét</div><div class="data-value" style="color: #eab308;">{t['kelly']:,.0f} Ft</div></div>
+                </div>
+            </div>
+            """
+            st.markdown(html_card, unsafe_allow_html=True)
+
+st.divider()
+st.caption("Az app a napi legbiztonságosabb 3 valós tippet emeli ki. Nem befektetési tanács.")
