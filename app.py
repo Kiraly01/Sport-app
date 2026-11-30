@@ -341,7 +341,7 @@ def feldolgoz(meccsek, ero, liga_atlag):
     return premium_tippek, szimulalt_tippek, figyelo, diag
 
 # ============================================================
-# HTML KÁRTYA GENERÁTOR (Így nem csúszik el a kód vége)
+# HTML KÁRTYA GENERÁTOR
 # ============================================================
 def render_card(t, card_type="top"):
     if card_type == "top3":
@@ -356,7 +356,7 @@ def render_card(t, card_type="top"):
         badge_text = t['mod']
         stat_label = "Piaci Esély"
         stat_val = f"{t['p_piac']*100:.1f}%"
-    else: # szimulált
+    else: 
         border_color = "#eab308"
         badge_bg = "#eab308"
         badge_text = "SZIMULÁLT"
@@ -460,7 +460,7 @@ top3_nevek = [t['meccs'] for t in top3_mai] if mai_premium else []
 tobbi_top3_utan = [t for t in mai_premium if t['meccs'] not in top3_nevek]
 
 if tobbi_top3_utan:
-    st.markdown("<h3 style='margin-top: 30px; color: #3b82f6;'>📌 További Valós Tippek (Ma)</h3>", unsafe_allow_html=True)
+    st.markdown("<h3 style='margin-top: 30px; color: #3b82f6;'>📌 További Valós Tippek (Ma - Időrendben)</h3>", unsafe_allow_html=True)
     for t in tobbi_top3_utan:
         render_card(t, "top")
 
@@ -468,7 +468,7 @@ if tobbi_top3_utan:
 # 3. SZIMULÁLT TIPPEK (Ma - Időrendben)
 # ============================================================
 if mai_szimulalt:
-    st.markdown("<h3 style='margin-top: 40px; color: #eab308;'>⚠️ Szimulált Statisztikás Tippek (Ma)</h3>", unsafe_allow_html=True)
+    st.markdown("<h3 style='margin-top: 40px; color: #eab308;'>⚠️ Szimulált Statisztikás Tippek (Ma - Időrendben)</h3>", unsafe_allow_html=True)
     st.markdown("<div class='warn-box' style='padding: 10px; font-size: 0.9em;'>Ezeknél a meccseknél nincs valós statisztika, a piaci oddsokból lett becsülve a modell. Csak óvatosan!</div>", unsafe_allow_html=True)
     
     for t in mai_szimulalt:
@@ -478,7 +478,7 @@ if mai_szimulalt:
 # 4. JÖVŐBELI MECCSEK (Időrendben)
 # ============================================================
 if tobbi_premium or tobbi_szimulalt:
-    st.markdown("<h2 style='margin-top: 40px;'>📅 Következő Napok Tippjei</h2>", unsafe_allow_html=True)
+    st.markdown("<h2 style='margin-top: 40px;'>📅 Következő Napok Tippjei (Időrendben)</h2>", unsafe_allow_html=True)
     
     if tobbi_premium:
         st.markdown("<h3 style='color: #3b82f6;'>⭐ Valós Tippek (Jövőbeli)</h3>", unsafe_allow_html=True)
