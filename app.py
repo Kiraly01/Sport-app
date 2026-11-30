@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from collections import defaultdict
 import time
-import pytz  # <--- JAVÍTVA: Ez okozta a NameError-t
+import pytz
 
 # ============================================================
 # OLDAL ÉS MODERN DIZÁJN (FEKETE HÁTTÉR)
@@ -341,6 +341,52 @@ def feldolgoz(meccsek, ero, liga_atlag):
     return premium_tippek, szimulalt_tippek, figyelo, diag
 
 # ============================================================
+# HTML KÁRTYA GENERÁTOR (Így nem csúszik el a kód vége)
+# ============================================================
+def render_card(t, card_type="top"):
+    if card_type == "top3":
+        border_color = "#10b981"
+        badge_bg = "#10b981"
+        badge_text = "VALÓS MODELL"
+        stat_label = "Valós Statisztika"
+        stat_val = f"{t['p_stat']*100:.1f}%"
+    elif card_type == "top":
+        border_color = "#3b82f6"
+        badge_bg = "#3b82f6"
+        badge_text = t['mod']
+        stat_label = "Piaci Esély"
+        stat_val = f"{t['p_piac']*100:.1f}%"
+    else: # szimulált
+        border_color = "#eab308"
+        badge_bg = "#eab308"
+        badge_text = "SZIMULÁLT"
+        stat_label = "Becsült Poisson"
+        stat_val = f"{t['p_stat']*100:.1f}% (szim.)"
+
+    html = f"""
+    <div class="modern-card" style="border-left: 6px solid {border_color};">
+        <div class="top-card-header">
+            <div>
+                <div class="top-card-title">{t['meccs']}</div>
+                <div style="color: #94a3b8; font-size: 0.9rem; margin-top: 5px;">📅 {t['ido']} | 🏆 {t['liga']}</div>
+            </div>
+            <div class="top-card-percent" style="color: {border_color};">{t['esely']*100:.1f}%</div>
+        </div>
+        <span class="tip-text" style="color: {border_color};">👉 {t['tip']}</span>
+        <div class="data-grid">
+            <div class="data-item"><div class="data-label">Odds</div><div class="data-value">{t['odds']:.2f}</div></div>
+            <div class="data-item"><div class="data-label">Várható Érték (EV)</div><div class="data-value" style="color: {border_color};">{t['ev']:+.1f}%</div></div>
+            <div class="data-item"><div class="data-label">{stat_label}</div><div class="data-value">{stat_val}</div></div>
+            <div class="data-item"><div class="data-label">Javasolt Tét</div><div class="data-value" style="color: {border_color};">{t['kelly']:,.0f} Ft</div></div>
+        </div>
+        <div style="margin-top: 15px; display: flex; justify-content: space-between; align-items: center;">
+            <span class="badge" style="background-color: {badge_bg}; color: {'#000' if card_type=='szimulalt' else '#fff'};">{badge_text}</span>
+        </div>
+    </div>
+    """
+    st.markdown(html, unsafe_allow_html=True)
+
+# ============================================================
 # FUTTATÁS
 # ============================================================
 with st.sidebar:
@@ -403,31 +449,7 @@ if mai_premium:
     st.markdown("<p style='color: #94a3b8;'>A legmagasabb valós eséllyel rendelkező mai mérkőzések. Tedd meg őket külön-külön!</p>", unsafe_allow_html=True)
 
     for i, t in enumerate(top3_mai, 1):
-        stat_val = f"{t['p_stat']*100:.1f}%"
-        
-        html_card = f"""
-        <div class="modern-card top3-card">
-            <div class="top-card-header">
-                <div>
-                    <div class="top-card-title">{i}. {t['meccs']}</div>
-                    <div style="color: #94a3b8; font-size: 0.9rem; margin-top: 5px;">📅 {t['ido']} | 🏆 {t['liga']}</div>
-                </div>
-                <div class="top-card-percent">{t['esely']*100:.1f}%</div>
-            </div>
-            <span class="tip-text" style="color: #10b981; font-size: 1.3rem; font-weight: 900;">👉 {t['tip']}</span>
-            <div class="data-grid">
-                <div class="data-item"><div class="data-label">Odds</div><div class="data-value">{t['odds']:.2f}</div></div>
-                <div class="data-item"><div class="data-label">Várható Érték (EV)</div><div class="data-value" style="color: #10b981;">{t['ev']:+.1f}%</div></div>
-                <div class="data-item"><div class="data-label">Piaci Esély</div><div class="data-value">{t['p_piac']*100:.1f}%</div></div>
-                <div class="data-item"><div class="data-label">Valós Statisztika</div><div class="data-value">{stat_val}</div></div>
-            </div>
-            <div style="margin-top: 15px; display: flex; justify-content: space-between; align-items: center;">
-                <span class="badge" style="background-color: #10b981;">VALÓS MODELL</span>
-                <span style="font-size: 1.2rem; color: #10b981; font-weight: bold;">💰 Javasolt tét: {t['kelly']:,.0f} Ft</span>
-            </div>
-        </div>
-        """
-        st.markdown(html_card, unsafe_allow_html=True)
+        render_card(t, "top3")
 else:
     st.markdown("<div class='warn-box'>Ma nincs olyan meccs, ami elérte volna a 75%-os biztonsági küszöböt valós statisztikával.</div>", unsafe_allow_html=True)
 
@@ -440,21 +462,7 @@ tobbi_top3_utan = [t for t in mai_premium if t['meccs'] not in top3_nevek]
 if tobbi_top3_utan:
     st.markdown("<h3 style='margin-top: 30px; color: #3b82f6;'>📌 További Valós Tippek (Ma)</h3>", unsafe_allow_html=True)
     for t in tobbi_top3_utan:
-        stat_val = f"{t['p_stat']*100:.1f}%"
-        html_card = f"""
-        <div class="modern-card top-card">
-            <div class="top-card-header">
-                <div><div class="top-card-title">{t['meccs']}</div><div style="color: #94a3b8; font-size: 0.9rem; margin-top: 5px;">📅 {t['ido']} | 🏆 {t['liga']}</div></div>
-                <div class="top-card-percent">{t['esely']*100:.1f}%</div>
-            </div>
-            <span class="tip-text">👉 Tipp: {t['tip']}</span>
-            <div class="data-grid">
-                <div class="data-item"><div class="data-label">Odds</div><div class="data-value">{t['odds']:.2f}</div></div>
-                <div class="data-item"><div class="data-label">Tét</div><div class="data-value" style="color: #10b981;">{t['kelly']:,.0f} Ft</div></div>
-            </div>
-        </div>
-        """
-        st.markdown(html_card, unsafe_allow_html=True)
+        render_card(t, "top")
 
 # ============================================================
 # 3. SZIMULÁLT TIPPEK (Ma - Időrendben)
@@ -464,22 +472,7 @@ if mai_szimulalt:
     st.markdown("<div class='warn-box' style='padding: 10px; font-size: 0.9em;'>Ezeknél a meccseknél nincs valós statisztika, a piaci oddsokból lett becsülve a modell. Csak óvatosan!</div>", unsafe_allow_html=True)
     
     for t in mai_szimulalt:
-        stat_val = f"{t['p_stat']*100:.1f}%"
-        html_card = f"""
-        <div class="modern-card szimulalt-card">
-            <div class="top-card-header">
-                <div><div class="top-card-title">{t['meccs']}</div><div style="color: #94a3b8; font-size: 0.9rem; margin-top: 5px;">📅 {t['ido']} | 🏆 {t['liga']}</div></div>
-                <div class="top-card-percent" style="color: #eab308;">{t['esely']*100:.1f}%</div>
-            </div>
-            <span class="tip-text">👉 Tipp: {t['tip']}</span>
-            <div style="margin-top: 10px; margin-bottom: 5px;"><span class="szimulalt-badge">SZIMULÁLT</span></div>
-            <div class="data-grid">
-                <div class="data-item"><div class="data-label">Odds</div><div class="data-value">{t['odds']:.2f}</div></div>
-                <div class="data-item"><div class="data-label">Tét</div><div class="data-value" style="color: #eab308;">{t['kelly']:,.0f} Ft</div></div>
-            </div>
-        </div>
-        """
-        st.markdown(html_card, unsafe_allow_html=True)
+        render_card(t, "szimulalt")
 
 # ============================================================
 # 4. JÖVŐBELI MECCSEK (Időrendben)
@@ -490,32 +483,12 @@ if tobbi_premium or tobbi_szimulalt:
     if tobbi_premium:
         st.markdown("<h3 style='color: #3b82f6;'>⭐ Valós Tippek (Jövőbeli)</h3>", unsafe_allow_html=True)
         for t in tobbi_premium:
-            stat_val = f"{t['p_stat']*100:.1f}%"
-            html_card = f"""
-            <div class="modern-card top-card">
-                <div class="top-card-header">
-                    <div><div class="top-card-title">{t['meccs']}</div><div style="color: #94a3b8; font-size: 0.9rem; margin-top: 5px;">📅 {t['ido']} | 🏆 {t['liga']}</div></div>
-                    <div class="top-card-percent">{t['esely']*100:.1f}%</div>
-                </div>
-                <span class="tip-text">👉 Tipp: {t['tip']}</span>
-                <div class="data-grid">
-                    <div class="data-item"><div class="data-label">Odds</div><div class="data-value">{t['odds']:.2f}</div></div>
-                    <div class="data-item"><div class="data-label">Tét</div><div class="data-value" style="color: #10b981;">{t['kelly']:,.0f} Ft</div></div>
-                </div>
-            </div>
-            """
-            st.markdown(html_card, unsafe_allow_html=True)
+            render_card(t, "top")
 
     if tobbi_szimulalt:
         st.markdown("<h3 style='color: #eab308;'>⚠️ Szimulált Tippek (Jövőbeli)</h3>", unsafe_allow_html=True)
         for t in tobbi_szimulalt:
-            html_card = f"""
-            <div class="modern-card szimulalt-card">
-                <div class="top-card-header">
-                    <div><div class="top-card-title">{t['meccs']}</div><div style="color: #94a3b8; font-size: 0.9rem; margin-top: 5px;">📅 {t['ido']} | 🏆 {t['liga']}</div></div>
-                    <div class="top-card-percent" style="color: #eab308;">{t['esely']*100:.1f}%</div>
-                </div>
-                <span class="tip-text">👉 Tipp: {t['tip']}</span>
-                <div class="data-grid">
-                    <div class="data-item"><div class="data-label">Odds</div><div class="data-value">{t['odds']:.2f}</div></div>
-                    <div class="data
+            render_card(t, "szimulalt")
+
+st.divider()
+st.caption("Az app a napi legbiztonságosabb 3 valós tippet emeli ki. Nem befektetési tanács.")
