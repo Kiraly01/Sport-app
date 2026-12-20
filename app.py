@@ -45,22 +45,21 @@ h1, h2, h3 { color: #ffffff; font-weight: 800; }
 """, unsafe_allow_html=True)
 st.markdown("<h1>⚽ Napi Foci Tipp – Prémium Modell</h1>", unsafe_allow_html=True)
 
-# Szűrők (D döntés: maradnak szigorúak)
-TOP_KUSZOB=0.80        # C döntés: TOP >= 80%
-BIZTOS_KUSZOB=0.76     # C döntés: BIZTOS >= 76%
-FIGYELO_KUSZOB=0.72    # C döntés: FIGYELŐ >= 72%
+# --- DÖNTÉSEK (A-G) ---
+TOP_KUSZOB=0.80        # C: TOP >= 80%
+BIZTOS_KUSZOB=0.76     # C: BIZTOS >= 76%
+FIGYELO_KUSZOB=0.72    # C: FIGYELŐ >= 72%
 MIN_IRODAK=3; MIN_ODDS=1.20; MAX_ODDS=1.80; MAX_ODDS_SPREAD=3.00; MAX_FAVORIT=2.50
 KELLY_FRAKCIO=0.25; BANKROLL=1500; W_PIAC=0.55; W_STAT=0.45
 POISSON_MECCS_SZAM=30; MIN_EGYEZES=0.10
 MAX_NAPI_TIPP=3
 
-# A döntés: marad az 5 liga
 LIGAK=["soccer_epl", "soccer_spain_la_liga", "soccer_italy_serie_a", "soccer_germany_bundesliga", "soccer_france_ligue_one"]
 FD_LIGAK={"soccer_epl": "PL", "soccer_spain_la_liga": "PD", "soccer_italy_serie_a": "SA", "soccer_germany_bundesliga": "BL1", "soccer_france_ligue_one": "FL1"}
 KUPAS_KULCSSZAVAK=['cup', 'copa', 'kupa', 'trophy', 'playoff', 'play-off', 'clausura', 'apertura', 'qualification', 'knockout', 'round of', 'supercopa']
 TZ=ZoneInfo("Europe/Budapest")
 
-# F döntés: időjárás csak ismert csapatokra, 24h cache
+# F: város mapping
 CSAPAT_VAROS = {
     "Manchester United": "Manchester", "Manchester City": "Manchester", "Liverpool": "Liverpool",
     "Arsenal": "London", "Chelsea": "London", "Tottenham Hotspur": "London", "West Ham United": "London",
@@ -79,11 +78,42 @@ CSAPAT_VAROS = {
     "Monaco": "Monaco", "Lille": "Lille", "Nice": "Nice",
 }
 
+# CSAPATNÉV ALIAS: Odds API -> Football Data API név
+CSAPAT_ALIAS = {
+    "Manchester United": "Manchester Utd",
+    "Tottenham Hotspur": "Tottenham Hotspur",
+    "West Ham United": "West Ham United",
+    "Newcastle United": "Newcastle United",
+    "Brighton and Hove Albion": "Brighton & Hove Albion",
+    "Wolverhampton Wanderers": "Wolverhampton Wanderers",
+    "Nottingham Forest": "Nottingham Forest",
+    "Leicester City": "Leicester City",
+    "Crystal Palace": "Crystal Palace",
+    "Atletico Madrid": "Atlético de Madrid",
+    "Athletic Club": "Athletic Club",
+    "Real Sociedad": "Real Sociedad",
+    "Celta Vigo": "Celta de Vigo",
+    "AC Milan": "AC Milan",
+    "Inter": "Inter Milan",
+    "Roma": "AS Roma",
+    "Bayern Munich": "FC Bayern München",
+    "Borussia Dortmund": "Borussia Dortmund",
+    "RB Leipzig": "RB Leipzig",
+    "Bayer Leverkusen": "Bayer 04 Leverkusen",
+    "Eintracht Frankfurt": "Eintracht Frankfurt",
+    "VfB Stuttgart": "VfB Stuttgart",
+    "Paris Saint Germain": "Paris Saint-Germain",
+    "Olympique Marseille": "Olympique de Marseille",
+    "Olympique Lyonnais": "Olympique Lyonnais",
+    "Monaco": "AS Monaco",
+}
+
 try: ODDS_KEY=st.secrets["ODDS_API_KEY"]
 except Exception: st.error("❌ ODDS_API_KEY hiányzik a secrets-ből."); st.stop()
 try: FD_KEY=st.secrets["FOOTBALL_DATA_KEY"]
 except Exception: FD_KEY=None
 
+# --- API LEKÉRÉSEK ---
 @st.cache_data(ttl=1800, show_spinner=False)
 def leker_liga(liga):
     most_hu=datetime.now(TZ)
@@ -119,8 +149,10 @@ def leker_csapat_meccsek(fd_liga):
 @st.cache_data(ttl=3600, show_spinner=False)
 def epit_erősség():
     ero, liga_atlag={}, {}
+    fd_diag={}  # FD API diagnosztika
     for odds_kulcs, fd_kulcs in FD_LIGAK.items():
         meccsek=leker_csapat_meccsek(fd_kulcs)
+        fd_diag[odds_kulcs]=len(meccsek)  # hány meccs jött vissza
         if not meccsek: continue
         golt_rugott, golt_kapott=defaultdict(list), defaultdict(list)
         feldolgozott=0
@@ -143,8 +175,9 @@ def epit_erősség():
             att=(sum(rugott)/len(rugott))/liga_csapat_atlag if liga_csapat_atlag > 0 else 1.0
             deff=(sum(kapott)/len(kapott))/liga_csapat_atlag if liga_csapat_atlag > 0 else 1.0
             ero[odds_kulcs][csapat]=(att, deff)
-    return ero, liga_atlag
+    return ero, liga_atlag, fd_diag
 
+# --- MODELL ---
 def poisson_pmf(k, lam):
     if lam <= 0: return 1.0 if k == 0 else 0.0
     return math.exp(-lam)*(lam**k)/math.factorial(k)
@@ -163,8 +196,11 @@ def statisztikai_eselyek(meccs, ero, liga_atlag):
     liga=meccs.get("sport_key")
     if liga not in ero: return None
     hazai, vendeg=meccs.get("home_team"), meccs.get("away_team")
-    if hazai not in ero[liga] or vendeg not in ero[liga]: return None
-    att_h, def_h=ero[liga][hazai]; att_v, def_v=ero[liga][vendeg]; atlag=liga_atlag.get(liga)
+    # Alias használata
+    hazai_fd = CSAPAT_ALIAS.get(hazai, hazai)
+    vendeg_fd = CSAPAT_ALIAS.get(vendeg, vendeg)
+    if hazai_fd not in ero[liga] or vendeg_fd not in ero[liga]: return None
+    att_h, def_h=ero[liga][hazai_fd]; att_v, def_v=ero[liga][vendeg_fd]; atlag=liga_atlag.get(liga)
     if not atlag or atlag <= 0: return None
     lambda_h=max(0.2, min(att_h*def_v*atlag*1.15, 4.0))
     lambda_v=max(0.2, min(att_v*def_h*atlag*0.95, 4.0))
@@ -223,7 +259,7 @@ def kieseses_meccs_e(sport_title):
 def feldolgoz(meccsek, ero, liga_atlag):
     premium_tippek, szimulalt_tippek, figyelo=[], [], []
     diag=defaultdict(int)
-    liga_diag=defaultdict(lambda: {"valos": 0, "szimulalt": 0})  # E döntés: liga diagnosztika
+    liga_diag=defaultdict(lambda: {"valos": 0, "szimulalt": 0})
     for m in meccsek:
         piac, hiba=piaci_eselyek(m)
         if piac is None: diag[hiba]+=1; continue
@@ -274,7 +310,7 @@ def feldolgoz(meccsek, ero, liga_atlag):
     figyelo.sort(key=lambda x: x["esely"], reverse=True)
     return premium_tippek, szimulalt_tippek, figyelo, diag, liga_diag
 
-@st.cache_data(ttl=86400, show_spinner=False)  # F döntés: 24h cache
+@st.cache_data(ttl=86400, show_spinner=False)
 def get_weather(city_name):
     if not city_name: return ""
     try:
@@ -369,6 +405,7 @@ def render_card(t, card_type="top"):
     html+="</div>"
     st.markdown(html, unsafe_allow_html=True)
 
+# --- FELÜLET ---
 with st.sidebar:
     st.header("⚙️ Beállítások")
     if FD_KEY: st.success("✅ Valós adatok elérhetők")
@@ -382,7 +419,10 @@ with st.sidebar:
 
 with st.spinner("Odds és statisztikák betöltése..."):
     meccsek, kvota=leker_osszes_odds()
-    ero, liga_atlag=epit_erősség() if FD_KEY else ({}, {})
+    if FD_KEY:
+        ero, liga_atlag, fd_diag = epit_erősség()
+    else:
+        ero, liga_atlag, fd_diag = {}, {}, {}
 
 if not meccsek:
     st.error("❌ Nincs meccs. Ellenőrizd az API kulcsot / kvótát."); st.stop()
@@ -397,13 +437,19 @@ with st.sidebar:
     if diag:
         for k, v in diag.items(): st.write(f"• {k}: {v}")
     st.divider()
+    st.subheader("📊 FD API meccsek")
+    if fd_diag:
+        for liga, db in fd_diag.items():
+            st.write(f"{liga}: **{db}** meccs")
+    else:
+        st.write("Nincs FD adat")
+    st.divider()
     st.subheader("📊 Liga bontás")
     for liga, adat in liga_diag.items():
         st.write(f"**{liga}** – valós: {adat['valos']}, szim: {adat['szimulalt']}")
 
 hu_tz=pytz.timezone('Europe/Budapest'); mai_datum=datetime.now(hu_tz).strftime("%m.%d")
 
-# Mai tippek szétválasztása
 mai_premium=[t for t in premium if t['ido'].startswith(mai_datum)]
 tobbi_premium=[t for t in premium if not t['ido'].startswith(mai_datum)]
 mai_szimulalt=[t for t in szimulalt if t['ido'].startswith(mai_datum)]
@@ -412,7 +458,7 @@ tobbi_szimulalt=[t for t in szimulalt if not t['ido'].startswith(mai_datum)]
 for lista in (mai_premium, tobbi_premium, mai_szimulalt, tobbi_szimulalt):
     lista.sort(key=lambda x: x['ido_iso'])
 
-# C döntés: 3 szintű válogatás – TOP 3 csak valós
+# C: 3 szintű válogatás – TOP 3 csak valós
 mai_top = [t for t in mai_premium if t['esely'] >= TOP_KUSZOB]
 mai_biztos = [t for t in mai_premium if BIZTOS_KUSZOB <= t['esely'] < TOP_KUSZOB]
 mai_figyelo_valos = [t for t in mai_premium if FIGYELO_KUSZOB <= t['esely'] < BIZTOS_KUSZOB]
