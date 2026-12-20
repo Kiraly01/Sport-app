@@ -6,6 +6,7 @@ import random
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from collections import defaultdict
+from urllib.parse import quote  # JAVÍTVA: URL-encode a városnévhez
 import time
 import pytz
 
@@ -18,6 +19,7 @@ h1, h2, h3 { color: #ffffff; font-weight: 800; }
 .modern-card { background: #111111; border: 1px solid #333333; border-radius: 16px; padding: 20px; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.8); }
 .top-card { border-left: 6px solid #3b82f6; }
 .szimulalt-card { border-left: 6px solid #eab308; }
+.figyelo-card { border-left: 6px solid #94a3b8; }  /* JAVÍTVA: figyelő kártya stílus */
 .top3-card { background: linear-gradient(145deg, #111111, #1a1a1a); border: 2px solid #10b981; border-left: 8px solid #10b981; box-shadow: 0 0 20px rgba(16, 185, 129, 0.2); margin-bottom: 25px; }
 @keyframes pulse-green { 0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); } 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
 .live-match { animation: pulse-green 1.5s infinite; }
@@ -29,6 +31,7 @@ h1, h2, h3 { color: #ffffff; font-weight: 800; }
 .section-real { color: #3b82f6; border-bottom: 3px solid #3b82f6; }
 .section-sim { color: #eab308; border-bottom: 3px solid #eab308; }
 .section-future { color: #a855f7; border-bottom: 3px solid #a855f7; }
+.section-figyelo { color: #94a3b8; border-bottom: 3px solid #94a3b8; }
 .badge { background: #3b82f6; color: white; padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: bold; text-transform: uppercase; }
 .data-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 15px; }
 .data-item { background: #1a1a1a; padding: 10px; border-radius: 8px; border: 1px solid #222222; }
@@ -38,8 +41,6 @@ h1, h2, h3 { color: #ffffff; font-weight: 800; }
 .warn-box { background: rgba(234, 179, 8, 0.1); border: 1px solid #eab308; color: #fef08a; padding: 15px; border-radius: 10px; margin-bottom: 20px; font-weight: 600; }
 .draw-warning { background: rgba(148, 163, 184, 0.2); border-left: 4px solid #94a3b8; padding: 8px; margin-top: 10px; border-radius: 4px; font-size: 0.85rem; color: #cbd5e1; }
 .weather-icon { font-size: 1rem; color: #cbd5e1; margin-left: 10px; }
-.trend-up { color: #10b981; font-weight: bold; font-size: 0.9rem; }
-.trend-down { color: #ef4444; font-weight: bold; font-size: 0.9rem; }
 </style>
 """, unsafe_allow_html=True)
 st.markdown("<h1>⚽ Napi Foci Tipp – Prémium Modell</h1>", unsafe_allow_html=True)
@@ -50,14 +51,42 @@ FD_LIGAK={"soccer_epl": "PL", "soccer_spain_la_liga": "PD", "soccer_italy_serie_
 KUPAS_KULCSSZAVAK=['cup', 'copa', 'kupa', 'trophy', 'playoff', 'play-off', 'clausura', 'apertura', 'qualification', 'knockout', 'round of', 'supercopa']
 TZ=ZoneInfo("Europe/Budapest")
 
+# JAVÍTVA: csapat -> város mapping (API nélkül, kézi lista a top csapatokhoz)
+CSAPAT_VAROS = {
+    # Premier League
+    "Manchester United": "Manchester", "Manchester City": "Manchester", "Liverpool": "Liverpool",
+    "Arsenal": "London", "Chelsea": "London", "Tottenham Hotspur": "London", "West Ham United": "London",
+    "Newcastle United": "Newcastle", "Aston Villa": "Birmingham", "Everton": "Liverpool",
+    "Brighton and Hove Albion": "Brighton", "Wolverhampton Wanderers": "Wolverhampton",
+    "Nottingham Forest": "Nottingham", "Leicester City": "Leicester", "Southampton": "Southampton",
+    "Crystal Palace": "London", "Fulham": "London", "Brentford": "London", "Bournemouth": "Bournemouth",
+    # La Liga
+    "Real Madrid": "Madrid", "Atletico Madrid": "Madrid", "Barcelona": "Barcelona",
+    "Sevilla": "Sevilla", "Valencia": "Valencia", "Real Betis": "Sevilla", "Villarreal": "Villarreal",
+    "Athletic Club": "Bilbao", "Real Sociedad": "San Sebastian", "Celta Vigo": "Vigo",
+    # Serie A
+    "Juventus": "Turin", "Inter": "Milan", "AC Milan": "Milan", "Napoli": "Naples",
+    "Roma": "Rome", "Lazio": "Rome", "Fiorentina": "Florence", "Atalanta": "Bergamo",
+    # Bundesliga
+    "Bayern Munich": "Munich", "Borussia Dortmund": "Dortmund", "RB Leipzig": "Leipzig",
+    "Bayer Leverkusen": "Leverkusen", "Eintracht Frankfurt": "Frankfurt", "VfB Stuttgart": "Stuttgart",
+    # Ligue 1
+    "Paris Saint Germain": "Paris", "Olympique Marseille": "Marseille", "Olympique Lyonnais": "Lyon",
+    "Monaco": "Monaco", "Lille": "Lille", "Nice": "Nice",
+}
+
 try: ODDS_KEY=st.secrets["ODDS_API_KEY"]
 except Exception: st.error("❌ ODDS_API_KEY hiányzik a secrets-ből."); st.stop()
 try: FD_KEY=st.secrets["FOOTBALL_DATA_KEY"]
 except Exception: FD_KEY=None
 
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)  # JAVÍTVA: TTL 900 -> 1800
 def leker_liga(liga):
-    most=datetime.now(ZoneInfo("UTC")); kezdo=most.strftime("%Y-%m-%dT00:00:00Z"); veg=(most+timedelta(days=5)).strftime("%Y-%m-%dT23:59:59Z")
+    # JAVÍTVA: helyi nap kezdete (budapesti 00:00) UTC-ben
+    most_hu=datetime.now(TZ)
+    kezdo_hu=most_hu.replace(hour=0, minute=0, second=0, microsecond=0)
+    kezdo=kezdo_hu.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
+    veg=(most_hu+timedelta(days=5)).astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT23:59:59Z")
     url=f"https://api.the-odds-api.com/v4/sports/{liga}/odds/?apiKey={ODDS_KEY}&regions=eu,uk&markets=h2h&oddsFormat=decimal&commenceTimeFrom={kezdo}&commenceTimeTo={veg}"
     try:
         r=requests.get(url, timeout=20); kvota=r.headers.get("x-requests-remaining", "?")
@@ -65,7 +94,7 @@ def leker_liga(liga):
         r.raise_for_status(); return r.json(), kvota
     except Exception: return [], "?"
 
-@st.cache_data(ttl=900, show_spinner=False)
+@st.cache_data(ttl=1800, show_spinner=False)  # JAVÍTVA: TTL 900 -> 1800
 def leker_osszes_odds():
     osszes, kvota=[], "?"
     for liga in LIGAK:
@@ -91,16 +120,17 @@ def epit_erősség():
         meccsek=leker_csapat_meccsek(fd_kulcs)
         if not meccsek: continue
         golt_rugott, golt_kapott=defaultdict(list), defaultdict(list)
+        feldolgozott=0  # JAVÍTVA: csak a ténylegesen feldolgozott FINISHED meccseket számoljuk
         for m in meccsek:
             if m.get("status") != "FINISHED": continue
             ft=m.get("score", {}).get("fullTime", {}); hg, ag=ft.get("home"), ft.get("away")
             if hg is None or ag is None: continue
             hazai, vendeg=m["homeTeam"]["name"], m["awayTeam"]["name"]
             golt_rugott[hazai].append(hg); golt_kapott[hazai].append(ag); golt_rugott[vendeg].append(ag); golt_kapott[vendeg].append(hg)
-        if not golt_rugott: continue
+            feldolgozott += 1  # JAVÍTVA
+        if not golt_rugott or feldolgozott == 0: continue  # JAVÍTVA
         osszes_gol=sum(sum(v) for v in golt_rugott.values())
-        if len(meccsek) == 0: continue
-        liga_csapat_atlag=(osszes_gol/len(meccsek))/2; liga_atlag[odds_kulcs]=liga_csapat_atlag; ero[odds_kulcs]={}
+        liga_csapat_atlag=(osszes_gol/feldolgozott)/2; liga_atlag[odds_kulcs]=liga_csapat_atlag; ero[odds_kulcs]={}  # JAVÍTVA
         for csapat in golt_rugott:
             rugott, kapott=golt_rugott[csapat], golt_kapott[csapat]
             if len(rugott) < 5: continue
@@ -153,7 +183,8 @@ def piaci_eselyek(meccs):
                 nev=o.get("name")
                 if nev == meccs.get("home_team"): hazai.append(ar)
                 elif nev == meccs.get("away_team"): vendeg.append(ar)
-                elif nev == "Draw": dontetlen.append(ar)
+                elif nev and nev.lower() in ("draw", "döntetlen", "x"):  # JAVÍTVA: Draw fallback
+                    dontetlen.append(ar)
     if len(hazai) < MIN_IRODAK or len(vendeg) < MIN_IRODAK or len(dontetlen) < MIN_IRODAK: return None, "keves_iroda"
     if max(hazai)-min(hazai) > MAX_ODDS_SPREAD or max(vendeg)-min(vendeg) > MAX_ODDS_SPREAD: return None, "nagy_szoras"
     mh, mv, md=statistics.median(hazai), statistics.median(vendeg), statistics.median(dontetlen)
@@ -170,16 +201,19 @@ def egyezik(piac_p, stat_p, kuszob=MIN_EGYEZES):
     return abs(piac_p-stat_p) <= kuszob
 
 def kelly_tet(p, odds, bankroll=BANKROLL, frakcio=KELLY_FRAKCIO):
-    if odds <= 1.0 or p <= 0 or p >= 1: return 0
+    if odds <= 1.0 or odds > 100 or p <= 0 or p >= 1: return 0  # JAVÍTVA: nagy odds védelem
     b=odds-1; f=(p*b-(1-p))/b
     return round(bankroll*f*frakcio, 0) if f > 0 else 0
 
 def ido_format(iso_str):
+    """UTC ISO -> budapesti 'MM.DD HH:MM' formátum."""
     try:
         dt=datetime.fromisoformat(iso_str.replace("Z", "+00:00")); return dt.astimezone(TZ).strftime("%m.%d %H:%M")
     except Exception: return "?"
 
-def kieseses_meccs_e(sport_title): return any(kulcsszo in sport_title.lower() for kulcsszo in KUPAS_KULCSSZAVAK)
+def kieseses_meccs_e(sport_title):
+    if not sport_title: return False  # JAVÍTVA: None védelem
+    return any(kulcsszo in sport_title.lower() for kulcsszo in KUPAS_KULCSSZAVAK)
 
 def feldolgoz(meccsek, ero, liga_atlag):
     premium_tippek, szimulalt_tippek, figyelo=[], [], []; diag=defaultdict(int)
@@ -198,9 +232,19 @@ def feldolgoz(meccsek, ero, liga_atlag):
             if not is_szimulalt:
                 if not egyezik(p_piac, p_stat): diag["modellek_nem_egyeznek"]+=1; continue
             if legjobb is None or p > legjobb["esely"]:
-                legjobb={"kod": kod, "tip": nev, "esely": p, "odds": odds, "p_piac": p_piac, "p_stat": p_stat, "ev": (p*odds-1)*100, "mod": mod, "szimulalt": is_szimulalt, "lambda_h": komb.get("lambda_h", 1.5), "lambda_v": komb.get("lambda_v", 1.5)}
+                # JAVÍTVA: p_d (valós döntetlen esély a piacból) átadva a render_card-nak
+                legjobb={"kod": kod, "tip": nev, "esely": p, "odds": odds, "p_piac": p_piac, "p_stat": p_stat, "p_d": piac["p_d"], "ev": (p*odds-1)*100, "mod": mod, "szimulalt": is_szimulalt, "lambda_h": komb.get("lambda_h", 1.5), "lambda_v": komb.get("lambda_v", 1.5)}
         if legjobb is None: continue
-        adat={"meccs": f"{m['home_team']} - {m['away_team']}", "liga": m.get("sport_title", m.get("sport_key", "?")), "ido": ido_format(m.get("commence_time", "")), "margin": piac["margin"], "kelly": kelly_tet(legjobb["esely"], legjobb["odds"]), "kieseses": is_kieseses, **legjobb}
+        adat={
+            "meccs": f"{m['home_team']} - {m['away_team']}",
+            "liga": m.get("sport_title", m.get("sport_key", "?")),
+            "ido": ido_format(m.get("commence_time", "")),
+            "ido_iso": m.get("commence_time", ""),  # JAVÍTVA: eredeti UTC ISO a pontos időhöz
+            "margin": piac["margin"],
+            "kelly": kelly_tet(legjobb["esely"], legjobb["odds"]),
+            "kieseses": is_kieseses,
+            **legjobb
+        }
         if not is_kieseses:
             if legjobb["esely"] >= TOP_KUSZOB:
                 if is_szimulalt: szimulalt_tippek.append(adat)
@@ -214,8 +258,9 @@ def feldolgoz(meccsek, ero, liga_atlag):
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_weather(city_name):
+    if not city_name: return ""  # JAVÍTVA: üres város védelem
     try:
-        geo_url=f"https://geocoding-api.open-meteo.com/v1/search?name={city_name}&count=1&language=en&format=json"
+        geo_url=f"https://geocoding-api.open-meteo.com/v1/search?name={quote(city_name)}&count=1&language=en&format=json"  # JAVÍTVA: URL-encode
         geo_res=requests.get(geo_url, timeout=5).json()
         if not geo_res.get('results'): return ""
         lat, lon=geo_res['results'][0]['latitude'], geo_res['results'][0]['longitude']
@@ -235,36 +280,46 @@ def get_weather(city_name):
     except Exception: return ""
     return ""
 
-def get_fake_trend():
-    val=round(random.uniform(-0.08, 0.08), 2)
-    if val > 0: return f"<span class='trend-up'>↗ +{val}</span>"
-    elif val < 0: return f"<span class='trend-down'>↘ {val}</span>"
-    return "<span style='color:#94a3b8;'>→ 0.00</span>"
+def get_trend_label():
+    """JAVÍTVA: fake trend törölve, semleges jelölés."""
+    return "<span style='color:#94a3b8; font-size:0.85rem;'>(nincs historikus adat)</span>"
 
-def is_starting_soon(ido_str):
+def is_starting_soon(ido_iso):
+    """JAVÍTVA: eredeti UTC ISO-ból számol – pontos és évváltás-biztos."""
     try:
-        now=datetime.now(pytz.timezone('Europe/Budapest')); match_time=datetime.strptime(f"{now.year}.{ido_str}", "%Y.%m.%d %H:%M").replace(tzinfo=pytz.timezone('Europe/Budapest'))
-        diff=(match_time-now).total_seconds()/60
+        if not ido_iso: return False
+        match_time=datetime.fromisoformat(ido_iso.replace("Z", "+00:00"))
+        now=datetime.now(ZoneInfo("UTC"))
+        diff=(match_time - now).total_seconds()/60
         return 0 <= diff <= 30
-    except Exception: return False
+    except Exception:
+        return False
 
 def render_card(t, card_type="top"):
     if card_type == "top3":
         border_color="#10b981"; badge_bg="#10b981"; badge_text="TOP 3 VALÓS"; stat_label="Valós Statisztika"; stat_val=f"{t['p_stat']*100:.1f}%"; tet_text=f"{t['kelly']:,.0f} Ft"; ev_text=f"{t['ev']:+.1f}%"; card_class="top3-card"; text_color="#fff"
     elif card_type == "top":
         border_color="#3b82f6"; badge_bg="#3b82f6"; badge_text=t['mod']; stat_label="Piaci Esély"; stat_val=f"{t['p_piac']*100:.1f}%"; tet_text=f"{t['kelly']:,.0f} Ft"; ev_text=f"{t['ev']:+.1f}%"; card_class="top-card"; text_color="#fff"
-    else: 
+    elif card_type == "figyelo":  # JAVÍTVA: külön figyelő kártya
+        border_color="#94a3b8"; badge_bg="#94a3b8"; badge_text="FIGYELŐ"; stat_label="Piaci Esély"; stat_val=f"{t['p_piac']*100:.1f}%"; tet_text=f"{t['kelly']:,.0f} Ft"; ev_text=f"{t['ev']:+.1f}%"; card_class="figyelo-card"; text_color="#000"
+    else:
         border_color="#eab308"; badge_bg="#eab308"; badge_text="SZIMULÁLT"; stat_label="Becsült Poisson"; stat_val=f"{t['p_stat']*100:.1f}% (szim.)"; tet_text="100 Ft"; ev_text=f"{t['ev']:+.1f}%"; card_class="szimulalt-card"; text_color="#000"
 
     live_class=""
-    if is_starting_soon(t['ido']): live_class="live-match"; badge_text="🔴 HAMAROSAN"
+    if is_starting_soon(t.get('ido_iso', '')):  # JAVÍTVA: ISO-ból számol
+        live_class="live-match"; badge_text="🔴 HAMAROSAN"
 
-    city=t['meccs'].split(' - ')[0].split()[-1]; weather_str=get_weather(city); weather_html=f"<span class='weather-icon'>{weather_str}</span>" if weather_str else ""
-    trend_html=get_fake_trend()
+    # JAVÍTVA: város kinyerése a CSAPAT_VAROS mappingből; ha nincs, üres -> nincs időjárás
+    hazai_csapat=t['meccs'].split(' - ')[0]
+    city=CSAPAT_VAROS.get(hazai_csapat, "")
+    weather_str=get_weather(city) if city else ""
+    weather_html=f"<span class='weather-icon'>{weather_str}</span>" if weather_str else ""
+    trend_html=get_trend_label()
+
+    # JAVÍTVA: draw_warning a valós p_d alapján
     draw_warning=""
-    if abs(t.get('lambda_h', 1.5)-t.get('lambda_v', 1.5)) < 0.3:
-        x_esely=(1/(1+math.exp(-(abs(t.get('lambda_h', 1.5)-t.get('lambda_v', 1.5))))))*100
-        draw_warning=f"<div class='draw-warning'>⚠️ Veszélyes döntetlen ({(x_esely):.0f}%) - A csapatok közel egyforma erősek!</div>"
+    if t.get('p_d', 0) > 0.30:
+        draw_warning=f"<div class='draw-warning'>⚠️ Magas döntetlen esély ({t['p_d']*100:.0f}%) – a csapatok közel egyforma erősek!</div>"
 
     html="<div class='modern-card "+card_class+" "+live_class+"'>"
     html+="<div class='top-card-header'>"
@@ -294,7 +349,11 @@ with st.sidebar:
     else: st.warning("⚠️ Csak szimulált statisztika")
     st.divider()
     if st.button("🔄 Adatok frissítése", use_container_width=True, type="primary"):
-        st.cache_data.clear(); st.rerun()
+        # JAVÍTVA: csak az odds cache-t töröljük
+        leker_osszes_odds.clear()
+        leker_liga.clear()
+        epit_erősség.clear()
+        st.rerun()
 
 with st.spinner("Odds és statisztikák betöltése..."):
     meccsek, kvota=leker_osszes_odds(); ero, liga_atlag=epit_erősség() if FD_KEY else ({}, {})
@@ -315,12 +374,16 @@ with st.sidebar:
 hu_tz=pytz.timezone('Europe/Budapest'); mai_datum=datetime.now(hu_tz).strftime("%m.%d")
 mai_premium=[t for t in premium if t['ido'].startswith(mai_datum)]; tobbi_premium=[t for t in premium if not t['ido'].startswith(mai_datum)]
 mai_szimulalt=[t for t in szimulalt if t['ido'].startswith(mai_datum)]; tobbi_szimulalt=[t for t in szimulalt if not t['ido'].startswith(mai_datum)]
-mai_premium.sort(key=lambda x: x['ido']); tobbi_premium.sort(key=lambda x: x['ido']); mai_szimulalt.sort(key=lambda x: x['ido']); tobbi_szimulalt.sort(key=lambda x: x['ido'])
+mai_premium.sort(key=lambda x: x['ido_iso']); tobbi_premium.sort(key=lambda x: x['ido_iso']); mai_szimulalt.sort(key=lambda x: x['ido_iso']); tobbi_szimulalt.sort(key=lambda x: x['ido_iso'])  # JAVÍTVA: ISO szerint rendez (pontosabb)
 
 if mai_premium or mai_szimulalt:
     top3_mai=mai_premium[:3]
     if len(top3_mai) < 3: top3_mai.extend(mai_szimulalt[:3-len(top3_mai)])
-    st.markdown("<div class='top3-header-title'>🏆 MAI TOP 3 LEGBIZTONSÁGOSABB TIPP</div>", unsafe_allow_html=True)
+    # JAVÍTVA: dinamikus cím, de a span NEM uppercase (külön stílus)
+    top3_cim = "🏆 MAI TOP 3 LEGBIZTONSÁGOSABB TIPP"
+    if any(t.get('szimulalt') for t in top3_mai):
+        top3_cim += " <span style='font-size:0.9rem; color:#eab308; text-transform:none;'>(⚠️ szimulált is)</span>"
+    st.markdown(f"<div class='top3-header-title'>{top3_cim}</div>", unsafe_allow_html=True)
     for t in top3_mai: render_card(t, "top3")
 else:
     st.markdown("<div class='warn-box'>Ma nincs olyan meccs, ami elérte volna a biztonsági küszöböt.</div>", unsafe_allow_html=True)
@@ -336,6 +399,13 @@ if mai_szimulalt:
     st.markdown("<div class='section-header section-sim'>⚠️ Szimulált Tippek (Ma)</div>", unsafe_allow_html=True)
     st.markdown("<div class='warn-box' style='padding: 10px; font-size: 0.9em;'>Ezeknél a meccseknél nincs valós statisztika, a piaci oddsokból lett becsülve a modell. Csak óvatosan!</div>", unsafe_allow_html=True)
     for t in mai_szimulalt: render_card(t, "szimulalt")
+
+# JAVÍTVA: figyelo lista megjelenítése külön kártyával
+if figyelo:
+    st.markdown("<div class='section-header section-figyelo'>👀 Figyelőlista (74–78%)</div>", unsafe_allow_html=True)
+    st.markdown("<div class='warn-box' style='padding: 10px; font-size: 0.9em;'>Ezek a tippek a küszöb alatt vannak, de érdemes figyelni őket.</div>", unsafe_allow_html=True)
+    for t in figyelo:
+        render_card(t, "szimulalt" if t.get('szimulalt') else "figyelo")  # JAVÍTVA: "figyelo" típus
 
 if tobbi_premium or tobbi_szimulalt:
     st.markdown("<div class='section-header section-future'>📅 Következő Napok Tippjei</div>", unsafe_allow_html=True)
