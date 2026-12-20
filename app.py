@@ -47,11 +47,11 @@ st.markdown("<h1>⚽ Napi Foci Tipp – Prémium Modell</h1>", unsafe_allow_html
 # --- DÖNTÉSEK ---
 TOP_KUSZOB=0.80
 BIZTOS_KUSZOB=0.76
-FIGYELO_KUSZOB=0.72
-MIN_IRODAK=3; MIN_ODDS=1.20; MAX_ODDS=1.80; MAX_ODDS_SPREAD=3.00; MAX_FAVORIT=2.50
+FIGYELO_KUSZOB=0.70
+MIN_IRODAK=3; MIN_ODDS=1.15; MAX_ODDS=1.90; MAX_ODDS_SPREAD=3.00; MAX_FAVORIT=2.50
 KELLY_FRAKCIO=0.25; BANKROLL=1500; W_PIAC=0.55; W_STAT=0.45
 POISSON_MECCS_SZAM=100  # JAVÍTVA: 30 -> 100 (így minden csapatnak lesz elég meccse)
-MIN_EGYEZES=0.10
+MIN_EGYEZES=0.12
 MAX_NAPI_TIPP=3
 
 LIGAK=["soccer_epl", "soccer_spain_la_liga", "soccer_italy_serie_a", "soccer_germany_bundesliga", "soccer_france_ligue_one"]
