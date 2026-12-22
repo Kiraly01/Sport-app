@@ -40,6 +40,10 @@ h1, h2, h3 { color: #ffffff; font-weight: 800; }
 .warn-box { background: rgba(234, 179, 8, 0.1); border: 1px solid #eab308; color: #fef08a; padding: 15px; border-radius: 10px; margin-bottom: 20px; font-weight: 600; }
 .draw-warning { background: rgba(148, 163, 184, 0.2); border-left: 4px solid #94a3b8; padding: 8px; margin-top: 10px; border-radius: 4px; font-size: 0.85rem; color: #cbd5e1; }
 .weather-icon { font-size: 1rem; color: #cbd5e1; margin-left: 10px; }
+.market-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed #333333; }
+.market-item { background: #1a1a1a; padding: 8px 10px; border-radius: 6px; font-size: 0.9rem; display: flex; justify-content: space-between; }
+.market-name { color: #94a3b8; }
+.market-value { color: #e2e8f0; font-weight: bold; }
 </style>
 """, unsafe_allow_html=True)
 st.markdown("<h1>⚽ Napi Foci Tipp – Prémium Modell</h1>", unsafe_allow_html=True)
@@ -47,10 +51,10 @@ st.markdown("<h1>⚽ Napi Foci Tipp – Prémium Modell</h1>", unsafe_allow_html
 # --- DÖNTÉSEK ---
 TOP_KUSZOB=0.80
 BIZTOS_KUSZOB=0.76
-FIGYELO_KUSZOB=0.70
-MIN_IRODAK=3; MIN_ODDS=1.15; MAX_ODDS=1.90; MAX_ODDS_SPREAD=3.00; MAX_FAVORIT=2.50
+FIGYELO_KUSZOB=0.72
+MIN_IRODAK=2; MIN_ODDS=1.15; MAX_ODDS=1.90; MAX_ODDS_SPREAD=5.00; MAX_FAVORIT=3.50
 KELLY_FRAKCIO=0.25; BANKROLL=1500; W_PIAC=0.55; W_STAT=0.45
-POISSON_MECCS_SZAM=100  # JAVÍTVA: 30 -> 100 (így minden csapatnak lesz elég meccse)
+POISSON_MECCS_SZAM=100
 MIN_EGYEZES=0.12
 MAX_NAPI_TIPP=3
 
@@ -86,12 +90,6 @@ CSAPAT_ALIAS = {
     "Real Betis": "Real Betis Balompié", "Real Sociedad": "Real Sociedad de Fútbol",
     "Sevilla": "Sevilla FC", "Valencia": "Valencia CF", "Villarreal": "Villarreal CF",
     "Celta Vigo": "RC Celta de Vigo", "Athletic Club": "Athletic Club Bilbao",
-    "Wolverhampton Wanderers": "Wolverhampton Wanderers", "Leicester City": "Leicester City",
-    "Nottingham Forest": "Nottingham Forest", "Crystal Palace": "Crystal Palace",
-    "West Ham United": "West Ham United", "Newcastle United": "Newcastle United",
-    "Tottenham Hotspur": "Tottenham Hotspur", "Aston Villa": "Aston Villa",
-    "Southampton": "Southampton", "Bournemouth": "AFC Bournemouth", "Brentford": "Brentford",
-    "Fulham": "Fulham", "Everton": "Everton",
 }
 
 try: ODDS_KEY=st.secrets["ODDS_API_KEY"]
@@ -104,7 +102,7 @@ def leker_liga(liga):
     most_hu=datetime.now(TZ)
     kezdo_hu=most_hu.replace(hour=0, minute=0, second=0, microsecond=0)
     kezdo=kezdo_hu.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
-    veg=(most_hu+timedelta(days=5)).astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT23:59:59Z")
+    veg=(most_hu+timedelta(days=7)).astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT23:59:59Z")
     url=f"https://api.the-odds-api.com/v4/sports/{liga}/odds/?apiKey={ODDS_KEY}&regions=eu,uk&markets=h2h&oddsFormat=decimal&commenceTimeFrom={kezdo}&commenceTimeTo={veg}"
     try:
         r=requests.get(url, timeout=20); kvota=r.headers.get("x-requests-remaining", "?")
@@ -128,7 +126,6 @@ def leker_csapat_meccsek(fd_liga):
     try:
         r=requests.get(url, headers={"X-Auth-Token": FD_KEY}, timeout=20)
         if r.status_code != 200: return []
-        # JAVÍTVA: 100 meccset kérünk le, és az utolsó 100-at tartjuk meg
         return r.json().get("matches", [])[-POISSON_MECCS_SZAM:]
     except Exception: return []
 
@@ -157,7 +154,7 @@ def epit_erősség():
         ero[odds_kulcs]={}
         for csapat in golt_rugott:
             rugott, kapott=golt_rugott[csapat], golt_kapott[csapat]
-            if len(rugott) < 3: continue  # JAVÍTVA: 5 -> 3 (lazább, hogy ne essen ki csapat)
+            if len(rugott) < 3: continue
             att=(sum(rugott)/len(rugott))/liga_csapat_atlag if liga_csapat_atlag > 0 else 1.0
             deff=(sum(kapott)/len(kapott))/liga_csapat_atlag if liga_csapat_atlag > 0 else 1.0
             ero[odds_kulcs][csapat]=(att, deff)
@@ -167,27 +164,53 @@ def poisson_pmf(k, lam):
     if lam <= 0: return 1.0 if k == 0 else 0.0
     return math.exp(-lam)*(lam**k)/math.factorial(k)
 
-def poisson_1x2(lambda_h, lambda_v, max_gol=10):
+def poisson_osszes_piac(lambda_h, lambda_v, max_gol=10):
+    """Kiszámolja az összes fő piacot és az elméleti oddokat."""
     p_h=p_d=p_v=0.0
+    gol_osszes_dist = defaultdict(float)
     for i in range(max_gol+1):
+        ph = poisson_pmf(i, lambda_h)
         for j in range(max_gol+1):
-            p=poisson_pmf(i, lambda_h)*poisson_pmf(j, lambda_v)
+            p = ph * poisson_pmf(j, lambda_v)
+            gol_osszes_dist[i+j] += p
             if i > j: p_h+=p
             elif i == j: p_d+=p
             else: p_v+=p
-    return p_h, p_d, p_v, p_h+p_d, p_v+p_d
+
+    p_1x = p_h + p_d
+    p_x2 = p_v + p_d
+    p_12 = p_h + p_v
+    under_15 = sum(gol_osszes_dist[g] for g in range(0, 2))
+    over_15 = 1.0 - under_15
+    under_25 = sum(gol_osszes_dist[g] for g in range(0, 3))
+    over_25 = 1.0 - under_25
+    under_35 = sum(gol_osszes_dist[g] for g in range(0, 4))
+    over_35 = 1.0 - under_35
+
+    p_hazai_0 = poisson_pmf(0, lambda_h)
+    p_vendeg_0 = poisson_pmf(0, lambda_v)
+    btts = (1.0 - p_hazai_0) * (1.0 - p_vendeg_0)
+    btts_no = 1.0 - btts
+
+    piacok = {
+        "1X": p_1x, "X2": p_x2, "12": p_12,
+        "Over 1.5": over_15, "Under 1.5": under_15,
+        "Over 2.5": over_25, "Under 2.5": under_25,
+        "Over 3.5": over_35, "Under 3.5": under_35,
+        "BTTS": btts, "BTTS No": btts_no,
+    }
+    return {"p_h": p_h, "p_d": p_d, "p_v": p_v, "p_1x": p_1x, "p_x2": p_x2,
+            "lambda_h": lambda_h, "lambda_v": lambda_v, "piacok": piacok}
 
 def statisztikai_eselyek(meccs, ero, liga_atlag):
     liga=meccs.get("sport_key")
     if liga not in ero: return None
     hazai, vendeg=meccs.get("home_team"), meccs.get("away_team")
-    
-    # JAVÍTVA: intelligensebb névkeresés (alias + részleges egyezés)
+
     def find_team(name, team_dict):
         if name in team_dict: return name
         alias = CSAPAT_ALIAS.get(name)
         if alias and alias in team_dict: return alias
-        # Részleges egyezés: első szó alapján
         first_word = name.split()[0].lower()
         for team in team_dict:
             if first_word in team.lower() or team.lower() in name.lower():
@@ -197,21 +220,21 @@ def statisztikai_eselyek(meccs, ero, liga_atlag):
     hazai_fd = find_team(hazai, ero[liga])
     vendeg_fd = find_team(vendeg, ero[liga])
     if not hazai_fd or not vendeg_fd: return None
-    
+
     att_h, def_h=ero[liga][hazai_fd]; att_v, def_v=ero[liga][vendeg_fd]; atlag=liga_atlag.get(liga)
     if not atlag or atlag <= 0: return None
     lambda_h=max(0.2, min(att_h*def_v*atlag*1.15, 4.0))
     lambda_v=max(0.2, min(att_v*def_h*atlag*0.95, 4.0))
-    p_h, p_d, p_v, p_1x, p_x2=poisson_1x2(lambda_h, lambda_v)
-    return {"p_h": p_h, "p_d": p_d, "p_v": p_v, "p_1x": p_1x, "p_x2": p_x2, "lambda_h": lambda_h, "lambda_v": lambda_v}
+    return poisson_osszes_piac(lambda_h, lambda_v)
 
 def szimulalt_poisson(piac):
     p_h, p_d, p_v=piac["p_h"], piac["p_d"], piac["p_v"]; ossz_gol=2.7
     if p_h+p_v > 0: arany=p_h/(p_h+p_v); lambda_h=ossz_gol*arany*1.1; lambda_v=ossz_gol*(1-arany)*0.9
     else: lambda_h, lambda_v=1.35, 1.35
     lambda_h=max(0.2, min(lambda_h, 4.0)); lambda_v=max(0.2, min(lambda_v, 4.0))
-    p_h, p_d, p_v, p_1x, p_x2=poisson_1x2(lambda_h, lambda_v)
-    return {"p_h": p_h, "p_d": p_d, "p_v": p_v, "p_1x": p_1x, "p_x2": p_x2, "szimulalt": True, "lambda_h": lambda_h, "lambda_v": lambda_v}
+    res = poisson_osszes_piac(lambda_h, lambda_v)
+    res["szimulalt"] = True
+    return res
 
 def piaci_eselyek(meccs):
     hazai, vendeg, dontetlen=[], [], []
@@ -234,7 +257,14 @@ def piaci_eselyek(meccs):
 
 def kombinalt_esely(piac, stat):
     if stat is None: return piac, "csak_piac"
-    return {"p_1x": W_PIAC*piac["p_1x"]+W_STAT*stat["p_1x"], "p_x2": W_PIAC*piac["p_x2"]+W_STAT*stat["p_x2"], "piac_1x": piac["p_1x"], "piac_x2": piac["p_x2"], "stat_1x": stat["p_1x"], "stat_x2": stat["p_x2"], "lambda_h": stat.get("lambda_h", 1.5), "lambda_v": stat.get("lambda_v", 1.5)}, "kombinált"
+    return {
+        "p_1x": W_PIAC*piac["p_1x"]+W_STAT*stat["p_1x"],
+        "p_x2": W_PIAC*piac["p_x2"]+W_STAT*stat["p_x2"],
+        "piac_1x": piac["p_1x"], "piac_x2": piac["p_x2"],
+        "stat_1x": stat["p_1x"], "stat_x2": stat["p_x2"],
+        "lambda_h": stat.get("lambda_h", 1.5), "lambda_v": stat.get("lambda_v", 1.5),
+        "piacok": stat.get("piacok", {}),
+    }, "kombinált"
 
 def egyezik(piac_p, stat_p, kuszob=MIN_EGYEZES):
     if stat_p is None: return False
@@ -284,7 +314,8 @@ def feldolgoz(meccsek, ero, liga_atlag):
                 legjobb={"kod": kod, "tip": nev, "esely": p, "odds": odds, "p_piac": p_piac,
                          "p_stat": p_stat, "p_d": piac["p_d"], "ev": (p*odds-1)*100,
                          "mod": mod, "szimulalt": is_szimulalt,
-                         "lambda_h": komb.get("lambda_h", 1.5), "lambda_v": komb.get("lambda_v", 1.5)}
+                         "lambda_h": komb.get("lambda_h", 1.5), "lambda_v": komb.get("lambda_v", 1.5),
+                         "piacok": komb.get("piacok", {})}
         if legjobb is None: continue
         adat={
             "meccs": f"{m['home_team']} - {m['away_team']}",
@@ -381,6 +412,18 @@ def render_card(t, card_type="top"):
     if t.get('p_d', 0) > 0.30:
         draw_warning=f"<div class='draw-warning'>⚠️ Magas döntetlen esély ({t['p_d']*100:.0f}%) – a csapatok közel egyforma erősek!</div>"
 
+    # Piacok megjelenítése
+    piacok_html=""
+    if t.get("piacok"):
+        items = sorted(t["piacok"].items(), key=lambda kv: kv[1], reverse=True)
+        cells = []
+        for nev, p in items:
+            if p <= 0.05: continue
+            fair_odds = 1.0 / p if p > 0 else 0
+            cells.append(f"<div class='market-item'><span class='market-name'>{nev}</span><span class='market-value'>{p*100:.0f}% ({fair_odds:.2f})</span></div>")
+        if cells:
+            piacok_html = "<div class='market-grid'>" + "".join(cells[:10]) + "</div>"
+
     html="<div class='modern-card "+card_class+" "+live_class+"'>"
     html+="<div class='top-card-header'>"
     html+="<div>"
@@ -396,10 +439,14 @@ def render_card(t, card_type="top"):
     html+=f"<div class='data-item'><div class='data-label'>{stat_label}</div><div class='data-value'>{stat_val}</div></div>"
     html+=f"<div class='data-item'><div class='data-label'>Javasolt Tét</div><div class='data-value' style='color: {border_color};'>{tet_text}</div></div>"
     html+="</div>"
+    if piacok_html:
+        html += "<div style='margin-top: 15px;'><div style='font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; font-weight: bold;'>További lehetőségek ezen a meccsen</div>"
+        html += piacok_html + "</div>"
     if draw_warning: html+=draw_warning
     html+="<div style='margin-top: 15px; display: flex; justify-content: space-between; align-items: center;'>"
     html+=f"<span class='badge' style='background-color: {badge_bg}; color: {text_color};'>{badge_text}</span>"
     html+="</div>"
+    html+="<div style='margin-top: 8px; font-size: 0.75rem; color: #64748b;'>⚠️ A zárójelben lévő oddsok elméleti (fair) oddsok. Ellenőrizd a friss oddsot a Tippmix Pro-n!</div>"
     html+="</div>"
     st.markdown(html, unsafe_allow_html=True)
 
