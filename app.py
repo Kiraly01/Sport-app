@@ -36,19 +36,21 @@ h1, h2, h3 { color: #ffffff; font-weight: 800; }
 .data-item { background: #1a1a1a; padding: 10px; border-radius: 8px; border: 1px solid #222222; }
 .data-label { font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; font-weight: bold; }
 .data-value { font-size: 1.2rem; font-weight: bold; color: #ffffff; }
-.tip-text { color: #60a5fa; font-weight: bold; font-size: 1.2rem; margin-top: 10px; display: block;}
 .warn-box { background: rgba(234, 179, 8, 0.1); border: 1px solid #eab308; color: #fef08a; padding: 15px; border-radius: 10px; margin-bottom: 20px; font-weight: 600; }
 .draw-warning { background: rgba(148, 163, 184, 0.2); border-left: 4px solid #94a3b8; padding: 8px; margin-top: 10px; border-radius: 4px; font-size: 0.85rem; color: #cbd5e1; }
 .weather-icon { font-size: 1rem; color: #cbd5e1; margin-left: 10px; }
-.market-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed #333333; }
-.market-item { background: #1a1a1a; padding: 8px 10px; border-radius: 6px; font-size: 0.9rem; display: flex; justify-content: space-between; }
-.market-name { color: #94a3b8; }
-.market-value { color: #e2e8f0; font-weight: bold; }
+.main-tip-box { background: rgba(59, 130, 246, 0.15); border: 2px solid #3b82f6; border-radius: 12px; padding: 15px; margin: 15px 0; text-align: center; }
+.main-tip-label { font-size: 0.9rem; color: #94a3b8; text-transform: uppercase; font-weight: bold; letter-spacing: 1px; }
+.main-tip-text { font-size: 1.6rem; font-weight: 900; color: #ffffff; margin: 8px 0; }
+.main-tip-stats { font-size: 1.1rem; color: #e2e8f0; font-weight: bold; }
+.market-grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed #333333; }
+.market-item { background: #1a1a1a; padding: 10px 14px; border-radius: 8px; font-size: 1.05rem; display: flex; justify-content: space-between; align-items: center; border-left: 3px solid #3b82f6; }
+.market-name { color: #e2e8f0; font-weight: bold; }
+.market-value { color: #60a5fa; font-weight: bold; font-size: 1.05rem; }
 </style>
 """, unsafe_allow_html=True)
 st.markdown("<h1>⚽ Napi Foci Tipp – Prémium Modell</h1>", unsafe_allow_html=True)
 
-# --- DÖNTÉSEK ---
 TOP_KUSZOB=0.80
 BIZTOS_KUSZOB=0.76
 FIGYELO_KUSZOB=0.72
@@ -165,7 +167,6 @@ def poisson_pmf(k, lam):
     return math.exp(-lam)*(lam**k)/math.factorial(k)
 
 def poisson_osszes_piac(lambda_h, lambda_v, max_gol=10):
-    """Kiszámolja az összes fő piacot és az elméleti oddokat."""
     p_h=p_d=p_v=0.0
     gol_osszes_dist = defaultdict(float)
     for i in range(max_gol+1):
@@ -176,7 +177,6 @@ def poisson_osszes_piac(lambda_h, lambda_v, max_gol=10):
             if i > j: p_h+=p
             elif i == j: p_d+=p
             else: p_v+=p
-
     p_1x = p_h + p_d
     p_x2 = p_v + p_d
     p_12 = p_h + p_v
@@ -186,12 +186,10 @@ def poisson_osszes_piac(lambda_h, lambda_v, max_gol=10):
     over_25 = 1.0 - under_25
     under_35 = sum(gol_osszes_dist[g] for g in range(0, 4))
     over_35 = 1.0 - under_35
-
     p_hazai_0 = poisson_pmf(0, lambda_h)
     p_vendeg_0 = poisson_pmf(0, lambda_v)
     btts = (1.0 - p_hazai_0) * (1.0 - p_vendeg_0)
     btts_no = 1.0 - btts
-
     piacok = {
         "1X": p_1x, "X2": p_x2, "12": p_12,
         "Over 1.5": over_15, "Under 1.5": under_15,
@@ -412,17 +410,18 @@ def render_card(t, card_type="top"):
     if t.get('p_d', 0) > 0.30:
         draw_warning=f"<div class='draw-warning'>⚠️ Magas döntetlen esély ({t['p_d']*100:.0f}%) – a csapatok közel egyforma erősek!</div>"
 
-    # Piacok megjelenítése
+    # Csak a küszöböt elérő piacok, és a fő tipp kiszűrve
     piacok_html=""
     if t.get("piacok"):
-        items = sorted(t["piacok"].items(), key=lambda kv: kv[1], reverse=True)
+        fo_tip_kod = t.get("kod", "")
+        items = [(nev, p) for nev, p in t["piacok"].items() if p >= FIGYELO_KUSZOB and nev != fo_tip_kod]
+        items.sort(key=lambda kv: kv[1], reverse=True)
         cells = []
         for nev, p in items:
-            if p <= 0.05: continue
             fair_odds = 1.0 / p if p > 0 else 0
-            cells.append(f"<div class='market-item'><span class='market-name'>{nev}</span><span class='market-value'>{p*100:.0f}% ({fair_odds:.2f})</span></div>")
+            cells.append(f"<div class='market-item'><span class='market-name'>{nev}</span><span class='market-value'>{p*100:.0f}% (odds: {fair_odds:.2f})</span></div>")
         if cells:
-            piacok_html = "<div class='market-grid'>" + "".join(cells[:10]) + "</div>"
+            piacok_html = "<div class='market-grid'>" + "".join(cells) + "</div>"
 
     html="<div class='modern-card "+card_class+" "+live_class+"'>"
     html+="<div class='top-card-header'>"
@@ -432,7 +431,14 @@ def render_card(t, card_type="top"):
     html+="</div>"
     html+="<div class='top-card-percent' style='color: "+border_color+";'>"+f"{t['esely']*100:.1f}%"+"</div>"
     html+="</div>"
-    html+=f"<span class='tip-text' style='color: {border_color};'>👉 {t['tip']}</span>"
+
+    # Kiemelt fő tipp doboz
+    html+=f"<div class='main-tip-box' style='border-color: {border_color}; background: rgba(59,130,246,0.1);'>"
+    html+="<div class='main-tip-label'>👉 LEGBIZTONSÁGOSABB TIPP EZEN A MECCSEN</div>"
+    html+=f"<div class='main-tip-text' style='color: {border_color};'>{t['tip']}</div>"
+    html+=f"<div class='main-tip-stats'>Esély: {t['esely']*100:.1f}% | Valós Odds: {t['odds']:.2f} | Tét: {tet_text}</div>"
+    html+="</div>"
+
     html+="<div class='data-grid'>"
     html+=f"<div class='data-item'><div class='data-label'>Odds {trend_html}</div><div class='data-value'>{t['odds']:.2f}</div></div>"
     html+=f"<div class='data-item'><div class='data-label'>Várható Érték (EV)</div><div class='data-value' style='color: {border_color};'>{ev_text}</div></div>"
@@ -440,7 +446,7 @@ def render_card(t, card_type="top"):
     html+=f"<div class='data-item'><div class='data-label'>Javasolt Tét</div><div class='data-value' style='color: {border_color};'>{tet_text}</div></div>"
     html+="</div>"
     if piacok_html:
-        html += "<div style='margin-top: 15px;'><div style='font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; font-weight: bold;'>További lehetőségek ezen a meccsen</div>"
+        html += "<div style='margin-top: 15px;'><div style='font-size: 0.9rem; color: #94a3b8; text-transform: uppercase; font-weight: bold; margin-bottom: 8px;'>📊 További erős lehetőségek (≥72%)</div>"
         html += piacok_html + "</div>"
     if draw_warning: html+=draw_warning
     html+="<div style='margin-top: 15px; display: flex; justify-content: space-between; align-items: center;'>"
